@@ -29,6 +29,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\dictate" | Out-Null
           Set-Content "$env:LOCALAPPDATA\dictate\config.ini" "[dictate]`nsend_word = done`ndebug = yes"
+          if ("${{ matrix.engine }}" -eq "parakeet") { Add-Content "$env:LOCALAPPDATA\dictate\config.ini" "keep_loaded = 0.2" }
           .\install.ps1 -Engine ${{ matrix.engine }}
       - name: Use it
         shell: powershell
@@ -59,7 +60,9 @@ jobs:
           $dir = "$env:LOCALAPPDATA\dictate"
           function Startup { (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).dictate }
           function Count { @(Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe'" | Where-Object CommandLine -like "*dictate.pyw*").Count }
+          function nvidia-smi { "2048, 551.23" }         # a card that is too small for Whisper
           .\install.ps1
+          if ((Get-Content "$dir\model.txt") -ne "parakeet-unified-en-0.6b") { throw "it did not choose Parakeet" }
           Start-Sleep 5
           $first = Count
           if (-not $first) { throw "it is not running" }
@@ -73,3 +76,24 @@ jobs:
           "installing again took $($time.TotalSeconds) s"
           .\uninstall.ps1 -Yes
           if ((Count) -or (Test-Path $dir) -or (Startup)) { throw "something was left behind" }
+
+  nvidia:                    # there is no card here, so this only shows that the right files arrive and that they start
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install for an NVIDIA card
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:LOCALAPPDATA\dictate"
+          function nvidia-smi { "10240, 591.44" }
+          .\install.ps1
+          if ((Get-Content "$dir\model.txt") -ne "ggml-large-v3-turbo.bin") { throw "it did not choose Whisper" }
+          if (-not (Test-Path "$dir\bin\ggml-cuda.dll")) { throw "this is not the NVIDIA version" }
+          foreach ($i in 1..120) {
+            Start-Sleep 0.5
+            if ((Test-Path "$dir\dictate.log") -and (Select-String "the first load" "$dir\dictate.log" -Quiet)) { break }
+          }
+          Get-Content "$dir\dictate.log"
+          if (-not (Select-String "ready, the first load" "$dir\dictate.log" -Quiet)) { throw "the model did not load" }

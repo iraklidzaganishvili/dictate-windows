@@ -1,7 +1,8 @@
 # Installs dictate for you alone, in %LOCALAPPDATA%\dictate. Needs no administrator rights.
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-# With an NVIDIA card it uses Whisper, without one Parakeet (English only, but fast on a processor). To choose yourself:
-#   -Engine parakeet     e.g. when the NVIDIA card is too old
+# With an NVIDIA card (4 GB or more) it uses Whisper, otherwise Parakeet (English only, but fast on a processor, also on
+# a laptop). To choose yourself:
+#   -Engine parakeet     e.g. when Whisper is slow on your card
 #   -Engine whisper      other languages without an NVIDIA card; slow, 10 s or more for a sentence
 # Run it again to update, or to restart after a change in config.ini. Files that are already there are not downloaded
 # again, and your config.ini, vocab.txt and fixes.txt are kept.
@@ -44,6 +45,18 @@ function Find-Python {
     throw "Python 3.10 or newer is needed. Get it from python.org, or with: winget install Python.Python.3.13 (then open a new terminal)."
 }
 
+function Test-Nvidia {
+    # Whisper takes about 2 GB of the card while you talk, and this version of it needs a driver from 2023 or newer.
+    # Without both it would run on the processor, which is very slow.
+    try {
+        foreach ($card in @(nvidia-smi --query-gpu=memory.total,driver_version --format=csv,noheader,nounits)) {
+            $memory, $driver = $card -split ",\s*"
+            if ([int]$memory -ge 3500 -and [int]($driver -split "\.")[0] -ge 528) { return $true }
+        }
+    } catch { }        # no NVIDIA driver at all
+    return $false
+}
+
 function Test-Venv {
     try { & "$dir\venv\Scripts\python.exe" -m pip --version | Out-Null; return $LASTEXITCODE -eq 0 } catch { return $false }
 }
@@ -60,9 +73,11 @@ function Stop-Dictate {
 $python = if (Test-Venv) { $null } else { Find-Python }
 New-Item -ItemType Directory -Force $dir | Out-Null
 
-$nvidia = [bool](Get-CimInstance Win32_VideoController | Where-Object Name -match "NVIDIA")
+$nvidia = Test-Nvidia
 if (-not $Engine -and (Test-Path "$dir\model.txt")) {        # what it was last time
-    $Engine = if ((Get-Content "$dir\model.txt" -Raw) -match "^parakeet") { "parakeet" } else { "whisper" }
+    $last = Get-Content "$dir\model.txt" -Raw
+    $Engine = if ($last -match "^parakeet") { "parakeet" } else { "whisper" }
+    $nvidia = $last -match "turbo"
 }
 if (-not $Engine) { $Engine = if ($nvidia) { "whisper" } else { "parakeet" } }
 

@@ -1,7 +1,8 @@
 # dictate: hold Right Shift and talk, let go, and the text is typed into the window you are in.
 # Everything runs on this PC. The speech model is started when you begin to talk, so it loads while you speak, and it
-# is stopped after the last clip: nothing stays in memory or on the GPU in between. It is whisper-server (whisper.cpp)
-# on an NVIDIA card, or parakeet.py on the processor; both answer the same requests.
+# is stopped when it isn't needed. It is whisper-server (whisper.cpp) on an NVIDIA card, stopped right after the last
+# clip so that games have the whole card, or parakeet.py on the processor, stopped after 15 quiet minutes because a
+# laptop needs about 4 seconds to load it. Both answer the same requests.
 #
 # Four threads:
 #   main      the small card at the bottom of the screen (Tk only works on the main thread)
@@ -74,6 +75,7 @@ class Settings:
             self.hold = ini.getfloat("hold", 0.25)
             self.max_secs = ini.getfloat("max_seconds", 300)
             self.send_word = ini.get("send_word", "").strip()
+            self.keep_loaded = ini.getfloat("keep_loaded", None)
             self.language = ini.get("language", "en").strip()
             self.model = ini.get("model", "").strip()
             self.debug = ini.getboolean("debug", False)
@@ -88,6 +90,8 @@ class Settings:
         # letters like é in it. A full path in config.ini works too.
         self.model = self.model or "model.txt"
         self.whisper = not os.path.isdir(here(self.model))     # Parakeet is a folder, a Whisper model is one file
+        if self.keep_loaded is None:
+            self.keep_loaded = 0 if self.whisper else 15       # minutes
         for path in (here(self.model), here(r"bin\whisper-server.exe") if self.whisper else here("parakeet.py")):
             if not os.path.exists(path):
                 fail(f"{path} is missing. Run install.ps1 again.")
@@ -266,9 +270,9 @@ declare(k32.CreateMutexW, wt.HANDLE, ctypes.c_void_p, wt.BOOL, wt.LPCWSTR)
 
 
 class Server:
-    """The speech model in its own process, running only while a clip needs it."""
+    """The speech model in its own process, running while a clip needs it and for keep_loaded minutes after that."""
     def __init__(self, settings):
-        self.settings, self.users, self.process, self.port = settings, 0, None, 0
+        self.settings, self.users, self.process, self.port, self.last_used = settings, 0, None, 0, 0.0
         self.lock = threading.Lock()
         # Windows closes the job when this program ends, however it ends, and the server goes with it. Otherwise a
         # crash would leave the model on the GPU.
@@ -285,7 +289,12 @@ class Server:
     def give_back(self):
         with self.lock:
             self.users -= 1
-            if self.users == 0:
+            self.last_used = time.monotonic()
+        self.stop_if_idle()
+
+    def stop_if_idle(self):
+        with self.lock:
+            if self.process and not self.users and time.monotonic() - self.last_used >= self.settings.keep_loaded * 60:
                 self.stop()
 
     def start(self):
@@ -481,6 +490,7 @@ class Dictate:
                 self.cancel()
 
     def tick(self):
+        self.server.stop_if_idle()
         now = time.monotonic()
         if self.pressed is not None and now - self.pressed >= self.settings.hold:
             self.begin()

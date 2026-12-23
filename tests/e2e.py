@@ -137,6 +137,7 @@ def a_sentence_is_typed(t):
 
 
 def capital_letters_still_work(t):
+    t.until(lambda _: not t.servers(), "the speech model is still running")
     t.press(); key(0x41, True); key(0x41, False); t.release()
     t.stays("A", 1.5)
     assert not t.servers(), "a capital letter started a recording"
@@ -187,9 +188,19 @@ def nine_seconds_and_no_filter_keys(t):
         assert not data[1] & 4, f"the shortcut of setting {get:#x} is still on"
 
 
+def the_model_stays_loaded(t):
+    if os.path.exists(os.path.join(DIR, "bin")):
+        return                             # Whisper leaves at once
+    t.dictate("second")
+    t.until(lambda s: "music" in s.lower(), "the first clip did not arrive")
+    before = {process.pid for process in t.servers()}
+    t.dictate("second")
+    t.until(lambda s: s.lower().count("music") == 2, "the next clip did not arrive")
+    assert before and before == {process.pid for process in t.servers()}, "the model was loaded again"
+
+
 def nothing_runs_afterwards(t):
-    t.wait(1)
-    assert not t.servers(), "the speech model is still running"
+    t.until(lambda _: not t.servers(), "the speech model is still running", 20)     # keep_loaded is 12 s in the test
 
 
 # ---- group "trouble": things that go wrong
@@ -242,7 +253,8 @@ def the_server_goes_when_the_program_is_killed(t):
 
 GROUPS = {
     "typing": [a_sentence_is_typed, capital_letters_still_work, another_key_cancels, the_send_word_presses_enter],
-    "talking": [two_clips_in_a_row, silence_types_nothing, nine_seconds_and_no_filter_keys, nothing_runs_afterwards],
+    "talking": [two_clips_in_a_row, silence_types_nothing, nine_seconds_and_no_filter_keys,
+                the_model_stays_loaded, nothing_runs_afterwards],
     "trouble": [the_server_dies_while_talking, enter_only_in_the_same_window, a_second_copy_does_nothing,
                 the_server_goes_when_the_program_is_killed],
 }
