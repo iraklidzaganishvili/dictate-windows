@@ -37,7 +37,7 @@ It can't type into a program that runs as administrator, because Windows doesn't
 ## What was hard about it
 
 - Holding Right Shift for 8 seconds is a Windows shortcut for Filter Keys, and pressing Shift five times is one for Sticky Keys. Both open a window in the middle of a sentence, so the program turns those two shortcuts off until you sign out. If you use either feature, it is left alone.
-- Whisper always works through 30 seconds of sound, even if you said two words. A graphics card doesn't mind, but on the processor of the test machine that took 10 to 15 seconds. Parakeet only works through what was said and needs about 1 second there, so that is what a PC without an NVIDIA card gets.
+- Whisper always works through 30 seconds of sound, even if you said two words. A graphics card doesn't mind, but on the processors of GitHub's test machines a sentence took anywhere from 7 to 29 seconds. Parakeet only works through what was said and needs about 1 second there, so that is what a PC without an NVIDIA card gets.
 - Whisper hears "Thank you." in silence. A small second model (Silero VAD) finds the parts with speech first, and if there are none, nothing is typed.
 - On an unclear recording Whisper starts over several times, which took 3 seconds instead of a fraction of one. The server has a switch against it but ignores it, it has to be asked for in every request.
 - After a restart the first sentence had to wait up to 10 seconds, because the model was not in memory yet. Now it is loaded once when you sign in, and Windows keeps the files around.
