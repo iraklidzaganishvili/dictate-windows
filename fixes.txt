@@ -1,0 +1,2 @@
+# For words it still gets wrong when they are in vocab.txt. One on each line, whole words, upper or lower case:
+#   wrong => right

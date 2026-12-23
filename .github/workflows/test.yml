@@ -1,0 +1,80 @@
+# Installs the program on a real Windows machine and uses it there: see tests/e2e.py.
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  words:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s tests -v
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [typing, talking, trouble]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925   # VB-CABLE, a virtual microphone
+      - name: Install
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\dictate" | Out-Null
+          Set-Content "$env:LOCALAPPDATA\dictate\config.ini" "[dictate]`nsend_word = done`ndebug = yes"
+          .\install.ps1
+      - name: Wait for the first load
+        shell: powershell
+        run: |
+          foreach ($i in 1..120) {
+            if (Select-String "the first load" "$env:LOCALAPPDATA\dictate\dictate.log" -Quiet) { break }
+            Start-Sleep 0.5
+          }
+          Get-Content "$env:LOCALAPPDATA\dictate\dictate.log"
+      - name: Use it
+        shell: powershell
+        run: |
+          & "$env:LOCALAPPDATA\dictate\venv\Scripts\python.exe" -m pip install --quiet pillow
+          & "$env:LOCALAPPDATA\dictate\venv\Scripts\python.exe" tests\e2e.py ${{ matrix.group }}
+      - name: Log
+        if: always()
+        shell: powershell
+        run: |
+          Get-Content "$env:LOCALAPPDATA\dictate\dictate.log"
+          Get-Content "$env:LOCALAPPDATA\dictate\server.log" -Tail 15
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ matrix.group }}
+          path: pictures
+          if-no-files-found: ignore
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, install again, uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:LOCALAPPDATA\dictate"
+          $startup = Join-Path ([Environment]::GetFolderPath("Startup")) "dictate.lnk"
+          function Count { @(Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe'" | Where-Object CommandLine -like "*dictate.pyw*").Count }
+          .\install.ps1
+          Start-Sleep 5
+          $first = Count
+          if (-not $first) { throw "it is not running" }
+          if (-not (Test-Path $startup)) { throw "it will not start at sign-in" }
+          Add-Content "$dir\vocab.txt" "Kubernetes"
+          $time = Measure-Command { .\install.ps1 }
+          Start-Sleep 5
+          if ((Count) -ne $first) { throw "a second copy is running" }
+          if (-not (Select-String Kubernetes "$dir\vocab.txt" -Quiet)) { throw "the word list was overwritten" }
+          "installing again took $($time.TotalSeconds) s"
+          .\uninstall.ps1 -Yes
+          if ((Count) -or (Test-Path $dir) -or (Test-Path $startup)) { throw "something was left behind" }

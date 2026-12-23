@@ -1,0 +1,2 @@
+# Words Whisper should expect: names, products, jargon. One on each line, used from the next recording on.
+# Keep it short, Whisper reads only about 224 tokens (roughly 700 characters) and the last ones win.
