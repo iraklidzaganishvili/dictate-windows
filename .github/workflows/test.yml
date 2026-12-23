@@ -92,7 +92,7 @@ jobs:
           if ((Get-Content "$dir\model.txt") -ne "ggml-large-v3-turbo.bin") { throw "it did not choose Whisper" }
           if (-not (Test-Path "$dir\bin\ggml-cuda.dll")) { throw "this is not the NVIDIA version" }
           foreach ($i in 1..120) {
-            Start-Sleep 0.5
+            Start-Sleep -Milliseconds 500        # "Start-Sleep 0.5" is 0 in Windows PowerShell
             if ((Test-Path "$dir\dictate.log") -and (Select-String "the first load" "$dir\dictate.log" -Quiet)) { break }
           }
           Get-Content "$dir\dictate.log"
