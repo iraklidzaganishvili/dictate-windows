@@ -7,15 +7,16 @@ if (-not $Yes -and (Read-Host "Delete $dir with your settings and word lists? (y
 
 $task = Get-ScheduledTask -TaskName Dictate -ErrorAction SilentlyContinue |
     Where-Object { $_.Actions.Arguments -like "*$dir\dictate.pyw*" }
-if ($task) { $task | Unregister-ScheduledTask -Confirm:$false }
+if ($task) {
+    try { $task | Unregister-ScheduledTask -Confirm:$false }
+    catch { Write-Host "The scheduled task Dictate is left: delete it from a terminal that runs as administrator." }
+}
 Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe' OR Name = 'python.exe'" |
     Where-Object { $_.CommandLine -like "*$dir\dictate.pyw*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Get-Process whisper-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\bin\*" } |
     Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 1
-$shortcut = Join-Path (New-Object -ComObject WScript.Shell).SpecialFolders("Startup") "dictate.lnk"
-foreach ($path in $shortcut, $dir) {
-    if (Test-Path $path) { Remove-Item $path -Recurse -Force }
-}
+Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name dictate -ErrorAction SilentlyContinue
+if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 Write-Host "Removed."

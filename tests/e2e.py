@@ -49,8 +49,9 @@ def key(vk, down, scan=0):
 class Test:
     def __init__(self):
         self.root = tk.Tk()
-        self.root.geometry("900x300+100+100")
-        self.text = tk.Text(self.root, font=("Segoe UI", 14), wrap="word")
+        self.root.title("Notes")
+        self.root.state("zoomed")
+        self.text = tk.Text(self.root, font=("Segoe UI", 16), wrap="word", padx=24, pady=16, borderwidth=0)
         self.text.pack(fill="both", expand=True)
         self.folder = tempfile.mkdtemp()
         make_speech(self.folder)
@@ -125,9 +126,10 @@ class Test:
 def a_sentence_is_typed(t):
     with open(os.path.join(DIR, "fixes.txt"), "a", encoding="utf-8") as f:
         f.write("country => c\u00f6untry \u2713\n")          # also shows that any character can be typed
+    t.text.insert("end", "Ideas for Friday\n\n")
     t.press()
     t.wait(0.9)
-    threading.Timer(0.8, t.picture, ("listening",)).start()
+    threading.Timer(0.8, t.picture, ("listening",)).start()      # the picture in the README
     t.say("question")
     t.release()
     t.until(lambda s: "do for your c\u00f6untry \u2713" in s, "the sentence did not arrive")

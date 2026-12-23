@@ -1,2 +1,4 @@
 # Words Whisper should expect: names, products, jargon. One on each line, used from the next recording on.
 # Keep it short, Whisper reads only about 224 tokens (roughly 700 characters) and the last ones win.
+# Parakeet (PCs without an NVIDIA card) skips words with signs it can't write, like C# or Zoe with dots on the e. Put
+# those in fixes.txt instead: c sharp => C#

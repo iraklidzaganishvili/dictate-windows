@@ -6,7 +6,7 @@ import re
 def lines(path):
     """The lines of a list file, without comments and empty lines. A missing file is an empty list."""
     try:
-        with open(path, encoding="utf-8-sig") as f:   # Notepad may save a BOM
+        with open(path, encoding="utf-8-sig", errors="replace") as f:   # Notepad may save a BOM
             return [line.strip() for line in f if line.strip() and not line.lstrip().startswith("#")]
     except FileNotFoundError:
         return []

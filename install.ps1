@@ -19,7 +19,10 @@ function Get-File($url, $sha256, $out) {
     $part = "$out.part"
     if (-not (Test-Sum $part)) {
         Write-Host "Downloading $(Split-Path $out -Leaf)"
-        curl.exe -L --fail --retry 3 --progress-bar -C - -o $part $url      # -C -: carries on where it stopped
+        # In the folder and with a bare name: curl can't write to a path with letters that aren't in the code page.
+        Push-Location (Split-Path $part)
+        curl.exe -L --fail --retry 3 --progress-bar -C - -o (Split-Path $part -Leaf) $url    # -C -: carries on
+        Pop-Location
         if ($LASTEXITCODE) { throw "The download failed ($url). Run install.ps1 again to continue it." }
         if (-not (Test-Sum $part)) {
             Remove-Item $part
@@ -31,14 +34,18 @@ function Get-File($url, $sha256, $out) {
 
 function Find-Python {
     # The Microsoft Store version is no use here: Windows redirects what it writes to AppData.
-    $check = "import sys, tkinter; print(sys.executable if sys.version_info >= (3, 10) and 'WindowsApps' not in sys.base_prefix else '')"
+    $check = "import sys, tkinter; print('ok' if sys.version_info >= (3, 10) and 'WindowsApps' not in sys.base_prefix else '')"
     foreach ($command in "py", "python") {
         if (Get-Command $command -ErrorAction SilentlyContinue) {
             try { $found = & $command -c $check } catch { $found = "" }
-            if ($found) { return $found }
+            if ($found) { return $command }
         }
     }
     throw "Python 3.10 or newer is needed. Get it from python.org, or with: winget install Python.Python.3.13 (then open a new terminal)."
+}
+
+function Test-Venv {
+    try { & "$dir\venv\Scripts\python.exe" -m pip --version | Out-Null; return $LASTEXITCODE -eq 0 } catch { return $false }
 }
 
 function Stop-Dictate {
@@ -50,7 +57,7 @@ function Stop-Dictate {
         Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
-$python = if (Test-Path "$dir\venv\Scripts\python.exe") { $null } else { Find-Python }
+$python = if (Test-Venv) { $null } else { Find-Python }
 New-Item -ItemType Directory -Force $dir | Out-Null
 
 $nvidia = [bool](Get-CimInstance Win32_VideoController | Where-Object Name -match "NVIDIA")
@@ -58,6 +65,10 @@ if (-not $Engine -and (Test-Path "$dir\model.txt")) {        # what it was last 
     $Engine = if ((Get-Content "$dir\model.txt" -Raw) -match "^parakeet") { "parakeet" } else { "whisper" }
 }
 if (-not $Engine) { $Engine = if ($nvidia) { "whisper" } else { "parakeet" } }
+
+if ($Engine -eq "whisper" -and -not (Test-Path "$env:SystemRoot\System32\vcomp140.dll")) {
+    throw "Whisper needs the Microsoft Visual C++ runtime. Install it with: winget install Microsoft.VCRedist.2015+.x64  and run install.ps1 again."
+}
 
 # whisper.cpp. The NVIDIA version is a big download because CUDA is in it.
 if ($Engine -eq "whisper" -and -not (Test-Path "$bin\whisper-server.exe")) {
@@ -72,7 +83,9 @@ if ($Engine -eq "whisper" -and -not (Test-Path "$bin\whisper-server.exe")) {
     $unpacked = Join-Path $dir "unpacked"
     if (Test-Path $unpacked) { Remove-Item $unpacked -Recurse -Force }
     New-Item -ItemType Directory $unpacked | Out-Null
-    & "$env:SystemRoot\System32\tar.exe" -xf "$dir\$zip" -C $unpacked      # much faster than Expand-Archive
+    Push-Location $dir
+    & "$env:SystemRoot\System32\tar.exe" -xf $zip -C unpacked      # much faster than Expand-Archive
+    Pop-Location
     $server = Get-ChildItem $unpacked -Recurse -Filter whisper-server.exe | Select-Object -First 1
     if ($LASTEXITCODE -or -not $server) { throw "$zip could not be unpacked." }
     if (Test-Path $bin) { Remove-Item $bin -Recurse -Force }
@@ -106,7 +119,7 @@ Stop-Dictate
 
 # Python packages, in their own environment
 if ($python) {
-    & $python -m venv "$dir\venv"
+    & $python -m venv --clear "$dir\venv"
     if ($LASTEXITCODE) { throw "Python could not make the environment in $dir\venv." }
 }
 & "$dir\venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check -r "$PSScriptRoot\requirements.txt"
@@ -124,12 +137,7 @@ foreach ($list in "vocab.txt", "fixes.txt") {
 }
 $pythonw = "$dir\venv\Scripts\pythonw.exe"
 if (-not $task) {
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut((Join-Path $shell.SpecialFolders("Startup") "dictate.lnk"))
-    $link.TargetPath = $pythonw
-    $link.Arguments = "`"$dir\dictate.pyw`""
-    $link.WorkingDirectory = $dir
-    $link.Save()
+    Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name dictate -Value "`"$pythonw`" `"$dir\dictate.pyw`""
 }
 Start-Process $pythonw "`"$dir\dictate.pyw`"" -WorkingDirectory $dir
 Write-Host "Done. Hold Right Shift, wait for the card at the bottom of the screen, talk, and let go."

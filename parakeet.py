@@ -62,8 +62,14 @@ def samples(body):
     return np.frombuffer(raw[:len(raw) // 2 * 2], "<i2").astype(np.float32) / 32768
 
 
+def usable(word):
+    """One word with a character the model doesn't have switches the whole list off, and a part that starts with ":"
+    is read as a number, so those are left out."""
+    return set(word) - {" "} <= letters and "/" not in word and not any(part[0] == ":" for part in word.split())
+
+
 def transcribe(audio):
-    hotwords = "/".join(word for word in words.lines(VOCAB) if "/" not in word) or None
+    hotwords = "/".join(word for word in words.lines(VOCAB) if usable(word)) or None
     silence, out = np.zeros(int(0.3 * RATE), np.float32), []      # without it, short clips lose their first and last word
     for piece in pieces(louder(audio)):
         stream = model.create_stream(hotwords=hotwords)
@@ -100,5 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+with open(os.path.join(MODEL, "tokens.txt"), encoding="utf-8") as tokens:
+    letters = set("".join(line.split()[0] for line in tokens if line.strip() and not line.startswith("<")))
 model, one_at_a_time = load(), threading.Lock()
 ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()      # the port opens only once the model is loaded

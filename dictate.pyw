@@ -40,8 +40,11 @@ def declare(function, result, *arguments):   # without this ctypes cuts 64-bit h
 # ---- settings and log
 
 LOG_PATH = here("dictate.log")
-if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 1_000_000:
-    os.replace(LOG_PATH, LOG_PATH + ".old")
+try:
+    if os.path.getsize(LOG_PATH) > 1_000_000:
+        os.replace(LOG_PATH, LOG_PATH + ".old")
+except OSError:            # no log yet, or it is open because the program is running
+    pass
 LOG = open(LOG_PATH, "a", buffering=1, encoding="utf-8")
 def log(*parts): LOG.write(time.strftime("%m-%d %H:%M:%S ") + " ".join(map(str, parts)) + "\n")
 
@@ -56,8 +59,8 @@ def fail(message):
     sys.exit(1)
 
 
-KEYS = {"right shift": 0xA1, "right ctrl": 0xA3, "right alt": 0xA5, "caps lock": 0x14, "scroll lock": 0x91,
-        "pause": 0x13, "insert": 0x2D, "menu": 0x5D, **{f"f{n}": 0x6F + n for n in range(1, 25)}}
+# The window you are in gets the key as well, so only keys that do nothing on their own.
+KEYS = {"right shift": 0xA1, "right ctrl": 0xA3, "scroll lock": 0x91, **{f"f{n}": 0x6F + n for n in range(13, 25)}}
 
 
 class Settings:
@@ -81,9 +84,11 @@ class Settings:
         self.key = KEYS[name]
         if not self.model:
             self.model = "".join(words.lines(here("model.txt")))      # what install.ps1 chose for this PC
-        self.model = here(self.model or "model.txt")   # a full path in config.ini stays as it is
-        self.whisper = not os.path.isdir(self.model)   # Parakeet is a folder, a Whisper model is one file
-        for path in (self.model, here(r"bin\whisper-server.exe") if self.whisper else here("parakeet.py")):
+        # The name stays as it is, without the folder: the engines run in this folder, and they can't open a path with
+        # letters like é in it. A full path in config.ini works too.
+        self.model = self.model or "model.txt"
+        self.whisper = not os.path.isdir(here(self.model))     # Parakeet is a folder, a Whisper model is one file
+        for path in (here(self.model), here(r"bin\whisper-server.exe") if self.whisper else here("parakeet.py")):
             if not os.path.exists(path):
                 fail(f"{path} is missing. Run install.ps1 again.")
 
@@ -291,8 +296,8 @@ class Server:
             command = [here(r"bin\whisper-server.exe"), "-m", self.settings.model, "--host", "127.0.0.1",
                        "--port", str(self.port), "-t", str(max(4, min(8, (os.cpu_count() or 4) // 2))),
                        "-bs", "1", "-bo", "1", "-l", self.settings.language]
-            vad = here("ggml-silero-v5.1.2.bin")
-            if os.path.exists(vad):            # without it Whisper hears "Thank you." in silence
+            vad = "ggml-silero-v5.1.2.bin"
+            if os.path.exists(here(vad)):      # without it Whisper hears "Thank you." in silence
                 command += ["--vad", "-vm", vad]
         else:
             command = [os.path.join(os.path.dirname(sys.executable), "python.exe"), here("parakeet.py"),
@@ -540,8 +545,10 @@ class Dictate:
             try:
                 note = self.handle(clip)
             except Exception as e:
-                log("error:", repr(e))
+                log("error, the recording is in last.wav:", repr(e))
                 note = "that didn't work, see dictate.log"
+                with open(here("last.wav"), "wb") as f:        # nothing said is lost: --transcribe last.wav
+                    f.write(clip.wav())
             self.server.give_back()
             self.clips.task_done()
             self.show(note)
@@ -558,15 +565,10 @@ class Dictate:
             heard = self.server.transcribe(wav)
         except Exception as e:                 # e.g. a game took the GPU memory: once more with a fresh server
             log("again after:", repr(e))
-            try:
-                self.server.restart()
-                self.server.wait()
-                loaded = time.monotonic()
-                heard = self.server.transcribe(wav)
-            except Exception:
-                with open(here("last.wav"), "wb") as f:    # nothing said is lost: --transcribe last.wav
-                    f.write(wav)
-                raise
+            self.server.restart()
+            self.server.wait()
+            loaded = time.monotonic()
+            heard = self.server.transcribe(wav)
         text = words.apply_fixes(heard, here("fixes.txt"))
         log(f"{clip.seconds:.1f}s clip: waited {loaded - started:.2f}s for the model, transcribed in "
             f"{time.monotonic() - loaded:.2f}s, {time.monotonic() - clip.released:.2f}s since the key was released, "

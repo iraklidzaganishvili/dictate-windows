@@ -12,7 +12,7 @@ You need Windows 10 or 11 and [Python](https://www.python.org/downloads/) 3.10 o
 
     powershell -ExecutionPolicy Bypass -File install.ps1
 
-It doesn't need administrator rights. It downloads the speech model for your PC, checks it against a known checksum, puts everything in `%LOCALAPPDATA%\dictate`, and starts with Windows from then on.
+It doesn't need administrator rights (if Whisper needs the Microsoft Visual C++ runtime and you don't have it, the script stops and says how to install that, which may ask for them). It downloads the speech model for your PC, checks it against a known checksum, puts everything in `%LOCALAPPDATA%\dictate`, and starts with Windows from then on.
 
 | | Model | Languages | Download |
 |---|---|---|---|
@@ -37,7 +37,7 @@ It can't type into a program that runs as administrator, because Windows doesn't
 ## What was hard about it
 
 - Holding Right Shift for 8 seconds is a Windows shortcut for Filter Keys, and pressing Shift five times is one for Sticky Keys. Both open a window in the middle of a sentence, so the program turns those two shortcuts off until you sign out. If you use either feature, it is left alone.
-- Whisper always works through 30 seconds of sound, even if you said two words. A graphics card doesn't mind, but on a processor that took 14 seconds. Parakeet only works through what was said, so that is what a PC without an NVIDIA card gets.
+- Whisper always works through 30 seconds of sound, even if you said two words. A graphics card doesn't mind, but on the processor of the test machine that took 10 to 15 seconds. Parakeet only works through what was said and needs about 1 second there, so that is what a PC without an NVIDIA card gets.
 - Whisper hears "Thank you." in silence. A small second model (Silero VAD) finds the parts with speech first, and if there are none, nothing is typed.
 - On an unclear recording Whisper starts over several times, which took 3 seconds instead of a fraction of one. The server has a switch against it but ignores it, it has to be asked for in every request.
 - After a restart the first sentence had to wait up to 10 seconds, because the model was not in memory yet. Now it is loaded once when you sign in, and Windows keeps the files around.
