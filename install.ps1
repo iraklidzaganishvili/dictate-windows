@@ -137,7 +137,9 @@ foreach ($list in "vocab.txt", "fixes.txt") {
 }
 $pythonw = "$dir\venv\Scripts\pythonw.exe"
 if (-not $task) {
-    Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name dictate -Value "`"$pythonw`" `"$dir\dictate.pyw`""
+    $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+    if (-not (Test-Path $run)) { New-Item $run | Out-Null }       # a new Windows account has none yet
+    Set-ItemProperty $run -Name dictate -Value "`"$pythonw`" `"$dir\dictate.pyw`""
 }
 Start-Process $pythonw "`"$dir\dictate.pyw`"" -WorkingDirectory $dir
 Write-Host "Done. Hold Right Shift, wait for the card at the bottom of the screen, talk, and let go."

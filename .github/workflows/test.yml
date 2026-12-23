@@ -57,7 +57,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $dir = "$env:LOCALAPPDATA\dictate"
-          function Startup { (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").dictate }
+          function Startup { (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).dictate }
           function Count { @(Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe'" | Where-Object CommandLine -like "*dictate.pyw*").Count }
           .\install.ps1
           Start-Sleep 5
