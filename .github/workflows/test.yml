@@ -31,7 +31,7 @@ jobs:
         shell: powershell
         run: |
           foreach ($i in 1..120) {
-            if (Select-String "the first load" "$env:LOCALAPPDATA\dictate\dictate.log" -Quiet) { break }
+            if (Select-String "the first load" "$env:LOCALAPPDATA\dictate\*.log" -Quiet) { break }
             Start-Sleep 0.5
           }
           Get-Content "$env:LOCALAPPDATA\dictate\dictate.log"
@@ -44,8 +44,7 @@ jobs:
         if: always()
         shell: powershell
         run: |
-          Get-Content "$env:LOCALAPPDATA\dictate\dictate.log"
-          Get-Content "$env:LOCALAPPDATA\dictate\server.log" -Tail 15
+          Get-ChildItem "$env:LOCALAPPDATA\dictate\*.log" | ForEach-Object { $_.Name; Get-Content $_ -Tail 40 }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
