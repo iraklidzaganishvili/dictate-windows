@@ -72,7 +72,7 @@ class Settings:
             parser.read(here("config.ini"), encoding="utf-8-sig")
             ini = parser["dictate"] if parser.has_section("dictate") else parser["DEFAULT"]
             name = ini.get("key", "right shift").strip().lower()
-            self.hold = ini.getfloat("hold", 0.25)
+            self.hold = ini.getfloat("hold", 0)
             self.max_secs = ini.getfloat("max_seconds", 300)
             self.send_word = ini.get("send_word", "").strip()
             self.keep_loaded = ini.getfloat("keep_loaded", None)
@@ -509,9 +509,10 @@ class Dictate:
                 self.card.show(f"●  listening… {left:.0f}s left")
 
     def begin(self):
-        self.pressed, clip = None, None
+        pressed, self.pressed, clip = self.pressed, None, None
         try:
             clip = Clip()
+            clip.delay = clip.started - pressed
             self.server.take()
         except Exception as e:
             log("could not start:", repr(e))
@@ -580,7 +581,7 @@ class Dictate:
             loaded = time.monotonic()
             heard = self.server.transcribe(wav)
         text = words.apply_fixes(heard, here("fixes.txt"))
-        log(f"{clip.seconds:.1f}s clip: waited {loaded - started:.2f}s for the model, transcribed in "
+        log(f"{clip.seconds:.1f}s clip: listening {clip.delay:.2f}s after the press, waited {loaded - started:.2f}s for the model, transcribed in "
             f"{time.monotonic() - loaded:.2f}s, {time.monotonic() - clip.released:.2f}s since the key was released, "
             f"{len(text)} characters" + (f": {heard!r}" if self.settings.debug else ""))
         if words.is_junk(text):

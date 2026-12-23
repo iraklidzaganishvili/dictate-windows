@@ -157,5 +157,5 @@ if (-not $task) {
     Set-ItemProperty $run -Name dictate -Value "`"$pythonw`" `"$dir\dictate.pyw`""
 }
 Start-Process $pythonw "`"$dir\dictate.pyw`"" -WorkingDirectory $dir
-Write-Host "Done. Hold Right Shift, wait for the card at the bottom of the screen, talk, and let go."
+Write-Host "Done. Hold Right Shift, talk, and let go."
 Write-Host "Your settings and word lists are in $dir"

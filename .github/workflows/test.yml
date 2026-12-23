@@ -30,6 +30,7 @@ jobs:
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\dictate" | Out-Null
           Set-Content "$env:LOCALAPPDATA\dictate\config.ini" "[dictate]`nsend_word = done`ndebug = yes"
           if ("${{ matrix.engine }}" -eq "parakeet") { Add-Content "$env:LOCALAPPDATA\dictate\config.ini" "keep_loaded = 0.2" }
+          else { Add-Content "$env:LOCALAPPDATA\dictate\config.ini" "hold = 0.25" }      # so both ways are tested
           .\install.ps1 -Engine ${{ matrix.engine }}
       - name: Use it
         shell: powershell

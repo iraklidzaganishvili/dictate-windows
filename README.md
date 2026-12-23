@@ -27,12 +27,12 @@ The script looks at your graphics card and picks one. To use Parakeet anyway, ad
 
 ## Using it
 
-- Hold the key for a quarter of a second, until the card shows up, then talk. A capital letter with Right Shift still works as before, and pressing any other key while you hold it cancels the recording.
+- It listens from the moment you press the key. Pressing any other key while you hold it cancels the recording, so a capital letter with Right Shift still works. If you type that way a lot, `hold = 0.25` in the settings makes it wait a quarter of a second first.
 - You can start the next sentence while the last one is still being written. They are typed in order.
 - Names and jargon it should know go in `vocab.txt`, one on each line. If it still gets a word wrong every time, add a line like `get hub => GitHub` to `fixes.txt`.
 - With `send_word = done` in the settings, ending with "Done." presses Enter for you, which sends a chat message. "Tell me when you're done" stays text.
 
-The settings are in `config.ini`: another key, no waiting before it listens, another language or model. Copy [`config.example.ini`](config.example.ini) to that name in `%LOCALAPPDATA%\dictate`, where each one is explained, and run `install.ps1` again to restart it.
+The settings are in `config.ini`: another key, another language or model, how long the model stays loaded. Copy [`config.example.ini`](config.example.ini) to that name in `%LOCALAPPDATA%\dictate`, where each one is explained, and run `install.ps1` again to restart it.
 
 It can't type into a program that runs as administrator, because Windows doesn't let normal programs do that.
 

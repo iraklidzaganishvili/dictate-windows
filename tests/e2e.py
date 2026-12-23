@@ -115,6 +115,10 @@ class Test:
                 pass
         return found
 
+    def clips(self):
+        with open(dictate.LOG_PATH, encoding="utf-8") as f:
+            return f.read().count("s clip: ")
+
     def picture(self, name):
         from PIL import ImageGrab
         os.makedirs("pictures", exist_ok=True)
@@ -138,9 +142,20 @@ def a_sentence_is_typed(t):
 
 def capital_letters_still_work(t):
     t.until(lambda _: not t.servers(), "the speech model is still running")
+    before = t.clips()
     t.press(); key(0x41, True); key(0x41, False); t.release()
-    t.stays("A", 1.5)
-    assert not t.servers(), "a capital letter started a recording"
+    t.stays("A", 3)
+    assert t.clips() == before, "a capital letter was taken for a recording"
+    if dictate.Settings().hold:
+        assert not t.servers(), "a capital letter started the speech model"
+
+
+def talking_right_after_the_press(t):
+    t.press()
+    t.wait(max(0.15, dictate.Settings().hold + 0.4))
+    t.say("second")
+    t.release()
+    t.until(lambda s: "the second message is about music" in s.lower(), "the first word was lost")
 
 
 def another_key_cancels(t):
@@ -252,7 +267,8 @@ def the_server_goes_when_the_program_is_killed(t):
 
 
 GROUPS = {
-    "typing": [a_sentence_is_typed, capital_letters_still_work, another_key_cancels, the_send_word_presses_enter],
+    "typing": [a_sentence_is_typed, talking_right_after_the_press, capital_letters_still_work, another_key_cancels,
+               the_send_word_presses_enter],
     "talking": [two_clips_in_a_row, silence_types_nothing, nine_seconds_and_no_filter_keys,
                 the_model_stays_loaded, nothing_runs_afterwards],
     "trouble": [the_server_dies_while_talking, enter_only_in_the_same_window, a_second_copy_does_nothing,
