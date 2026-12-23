@@ -4,7 +4,7 @@ Hold Right Shift, talk, let go. What you said is typed where your cursor is, in 
 
 ![A small card says "listening…" at the bottom of the screen](docs/listening.png)
 
-The speech model runs on your own PC, so nothing you say leaves it. On my RTX 3080 a sentence is there about half a second after I let go of the key. The model is only in memory when it's needed, see below.
+The speech model runs on your own PC, so nothing you say leaves it. On my RTX 3080 the first version had a sentence there about half a second after I let go of the key, and this one uses a larger version of the same model. The model is only in memory when it's needed, see below.
 
 It also works on a laptop without a graphics card. On mine (Core i7-1165G7) a 3 second sentence is transcribed in about 0.8 seconds, measured with the same engine on Linux.
 
@@ -36,6 +36,14 @@ The settings are in `config.ini`: another key, another language or model, how lo
 
 It can't type into a program that runs as administrator, because Windows doesn't let normal programs do that.
 
+To update, download the repository again and run `install.ps1`. It keeps your settings and word lists.
+
+## If something goes wrong
+
+Look at `dictate.log` in `%LOCALAPPDATA%\dictate` first. It has a line for every recording with how long each step took, and the errors. If it mishears you, put `debug = yes` in the settings, and it also writes down what the model heard.
+
+Without `debug` your words are not written to the log. A recording is only kept when it could not be transcribed or typed, so that it isn't lost: the newest one is `last.wav` in the same folder.
+
 ## What was hard about it
 
 - Holding Right Shift for 8 seconds is a Windows shortcut for Filter Keys, and pressing Shift five times is one for Sticky Keys. Both open a window in the middle of a sentence, so the program turns those two shortcuts off until you sign out. If you use either feature, it is left alone.
@@ -48,7 +56,7 @@ It can't type into a program that runs as administrator, because Windows doesn't
 
 ## Tests
 
-[`tests/e2e.py`](tests/e2e.py) runs on GitHub's Windows machines on every push. It installs the program, speaks into a virtual microphone with the Windows voice, holds the real key and reads what was typed. Both models are tested there, but those machines have no graphics card, so Whisper runs on the processor and the NVIDIA version is not covered.
+[`tests/e2e.py`](tests/e2e.py) runs on GitHub's Windows machines on every push. It installs the program, speaks into a virtual microphone with the Windows voice, holds the real key and reads what was typed. Both models are tested there, but those machines have no graphics card, so Whisper runs on the processor. For the NVIDIA version they only show that it installs and that the model loads.
 
 ## Who made it
 
