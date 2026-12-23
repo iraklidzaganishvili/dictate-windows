@@ -5,6 +5,7 @@
 import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, threading, time, tkinter as tk, wave
 
 import numpy as np
+import psutil
 import sounddevice as sd
 
 DIR = os.path.join(os.environ["LOCALAPPDATA"], "dictate")
@@ -91,9 +92,17 @@ class Test:
         self.wait(seconds)
         assert self.content() == expected, f"expected {expected!r}, the window has {self.content()!r}"
 
-    def server_runs(self):
-        found = subprocess.run(["tasklist", "/fi", "imagename eq whisper-server.exe"], capture_output=True, text=True)
-        return "whisper-server.exe" in found.stdout
+    def servers(self):
+        """The processes of the speech model, whichever engine is installed."""
+        found = []
+        for process in psutil.process_iter():
+            try:
+                if process.name() == "whisper-server.exe" or (
+                        process.name() == "python.exe" and any("parakeet.py" in part for part in process.cmdline())):
+                    found.append(process)
+            except psutil.Error:
+                pass
+        return found
 
     def picture(self, name):
         from PIL import ImageGrab
@@ -118,13 +127,13 @@ def a_sentence_is_typed(t):
 def capital_letters_still_work(t):
     t.press(); key(0x41, True); key(0x41, False); t.release()
     t.stays("A", 1.5)
-    assert not t.server_runs(), "a capital letter started a recording"
+    assert not t.servers(), "a capital letter started a recording"
 
 
 def another_key_cancels(t):
     t.press()
     t.wait(1)
-    assert t.server_runs(), "holding the key did not start whisper-server"
+    assert t.servers(), "holding the key did not start the speech model"
     key(0x42, True); key(0x42, False)
     t.wait(0.3)
     t.release()
@@ -168,7 +177,7 @@ def nine_seconds_and_no_filter_keys(t):
 
 def nothing_runs_afterwards(t):
     t.wait(1)
-    assert not t.server_runs(), "whisper-server is still running"
+    assert not t.servers(), "the speech model is still running"
 
 
 # ---- group "trouble": things that go wrong
@@ -176,7 +185,12 @@ def nothing_runs_afterwards(t):
 def the_server_dies_while_talking(t):
     t.press()
     t.wait(0.9)
-    subprocess.run(["taskkill", "/f", "/im", "whisper-server.exe"], check=True, capture_output=True)
+    assert t.servers()
+    for process in t.servers():
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:           # Python in a venv is two processes, and they end together
+            pass
     t.say("second")
     t.release()
     t.until(lambda s: "music" in s.lower(), "the clip was lost", 60)
@@ -207,11 +221,11 @@ def a_second_copy_does_nothing(t):
 def the_server_goes_when_the_program_is_killed(t):
     t.press()
     t.wait(1)
-    assert t.server_runs()
+    assert t.servers()
     subprocess.run(["taskkill", "/f", "/im", "pythonw.exe"], check=True, capture_output=True)
     t.wait(1)
     t.release()
-    assert not t.server_runs(), "whisper-server was left behind"
+    assert not t.servers(), "the speech model was left behind"
 
 
 GROUPS = {

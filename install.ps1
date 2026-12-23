@@ -1,13 +1,17 @@
 # Installs dictate for you alone, in %LOCALAPPDATA%\dictate. Needs no administrator rights.
-#   powershell -ExecutionPolicy Bypass -File install.ps1          (add -Cpu to skip the NVIDIA version)
+#   powershell -ExecutionPolicy Bypass -File install.ps1
+# With an NVIDIA card it uses Whisper, without one Parakeet (English only, but fast on a processor). To choose yourself:
+#   -Engine parakeet     e.g. when the NVIDIA card is too old
+#   -Engine whisper      other languages without an NVIDIA card; slow, 10 s or more for a sentence
 # Run it again to update, or to restart after a change in config.ini. Files that are already there are not downloaded
 # again, and your config.ini, vocab.txt and fixes.txt are kept.
-param([switch]$Cpu)
+param([ValidateSet("", "whisper", "parakeet")][string]$Engine = "")
 $ErrorActionPreference = "Stop"
 $dir = Join-Path $env:LOCALAPPDATA "dictate"
 $bin = Join-Path $dir "bin"
 $release = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907"
 $models = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
+$parakeet = "https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming/resolve/8c3a10fb13408c7a7054f6898958bf1c64a8d6c7"
 
 function Get-File($url, $sha256, $out) {
     function Test-Sum($path) { (Test-Path $path) -and (Get-FileHash $path -Algorithm SHA256).Hash -eq $sha256 }
@@ -49,9 +53,14 @@ function Stop-Dictate {
 $python = if (Test-Path "$dir\venv\Scripts\python.exe") { $null } else { Find-Python }
 New-Item -ItemType Directory -Force $dir | Out-Null
 
-# Whisper. The NVIDIA version is a big download because CUDA is in it.
-$nvidia = -not $Cpu -and [bool](Get-CimInstance Win32_VideoController | Where-Object Name -match "NVIDIA")
-if (-not (Test-Path "$bin\whisper-server.exe")) {
+$nvidia = [bool](Get-CimInstance Win32_VideoController | Where-Object Name -match "NVIDIA")
+if (-not $Engine -and (Test-Path "$dir\model.txt")) {        # what it was last time
+    $Engine = if ((Get-Content "$dir\model.txt" -Raw) -match "^parakeet") { "parakeet" } else { "whisper" }
+}
+if (-not $Engine) { $Engine = if ($nvidia) { "whisper" } else { "parakeet" } }
+
+# whisper.cpp. The NVIDIA version is a big download because CUDA is in it.
+if ($Engine -eq "whisper" -and -not (Test-Path "$bin\whisper-server.exe")) {
     if ($nvidia) {
         $zip = "whisper-bin-win-cuda-12.4.0-x64.zip"
         $sum = "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039"
@@ -71,12 +80,25 @@ if (-not (Test-Path "$bin\whisper-server.exe")) {
     Remove-Item "$dir\$zip"
     if (Test-Path $unpacked) { Remove-Item $unpacked -Recurse -Force }
 }
-if ($nvidia) {
+
+# The model
+if ($Engine -eq "parakeet") {
+    $model = "parakeet-unified-en-0.6b"
+    New-Item -ItemType Directory -Force "$dir\$model" | Out-Null
+    Get-File "$parakeet/encoder.int8.onnx" "6716910b7a0833997fec7a410494c995d70124001a0e9b66d6370d6aced577e0" "$dir\$model\encoder.int8.onnx"
+    Get-File "$parakeet/decoder.int8.onnx" "a5e223392c90e75f8144cdb5eb95af7625db389e39edef2bd1a9c872b3298fe6" "$dir\$model\decoder.int8.onnx"
+    Get-File "$parakeet/joiner.int8.onnx" "869f43f7d24595c55581ad3bf249a935fb8a71389fbdaa7504b9f46f93140f8a" "$dir\$model\joiner.int8.onnx"
+    Get-File "$parakeet/tokens.txt" "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff" "$dir\$model\tokens.txt"
+} elseif ($nvidia) {
+    $model = "ggml-large-v3-turbo.bin"
     Get-File "$models/ggml-large-v3-turbo.bin" "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69" "$dir\ggml-large-v3-turbo.bin"
 } else {
-    Get-File "$models/ggml-small.en-q5_1.bin" "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30" "$dir\ggml-small.en-q5_1.bin"
+    $model = "ggml-small-q5_1.bin"
+    Get-File "$models/ggml-small-q5_1.bin" "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb" "$dir\ggml-small-q5_1.bin"
 }
-Get-File "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin" "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf" "$dir\ggml-silero-v5.1.2.bin"
+if ($Engine -eq "whisper") {
+    Get-File "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin" "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf" "$dir\ggml-silero-v5.1.2.bin"
+}
 
 $task = Get-ScheduledTask -TaskName Dictate -ErrorAction SilentlyContinue |
     Where-Object { $_.Actions.Arguments -like "*$dir\dictate.pyw*" }        # how the first version was started
@@ -89,9 +111,14 @@ if ($python) {
 }
 & "$dir\venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check -r "$PSScriptRoot\requirements.txt"
 if ($LASTEXITCODE) { throw "pip could not install the packages." }
+if ($Engine -eq "parakeet") {
+    & "$dir\venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check sherpa-onnx==2.0.4
+    if ($LASTEXITCODE) { throw "pip could not install sherpa-onnx." }
+}
 
 # The program itself
-Copy-Item "$PSScriptRoot\dictate.pyw", "$PSScriptRoot\words.py", "$PSScriptRoot\config.example.ini" $dir -Force
+Copy-Item "$PSScriptRoot\dictate.pyw", "$PSScriptRoot\words.py", "$PSScriptRoot\parakeet.py", "$PSScriptRoot\config.example.ini" $dir -Force
+Set-Content "$dir\model.txt" $model -Encoding ASCII
 foreach ($list in "vocab.txt", "fixes.txt") {
     if (-not (Test-Path "$dir\$list")) { Copy-Item "$PSScriptRoot\$list" $dir }
 }

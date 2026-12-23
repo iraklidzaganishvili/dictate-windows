@@ -17,6 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        engine: [parakeet, whisper]
         group: [typing, talking, trouble]
     steps:
       - uses: actions/checkout@v7
@@ -26,7 +27,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\dictate" | Out-Null
           Set-Content "$env:LOCALAPPDATA\dictate\config.ini" "[dictate]`nsend_word = done`ndebug = yes"
-          .\install.ps1
+          .\install.ps1 -Engine ${{ matrix.engine }}
       - name: Wait for the first load
         shell: powershell
         run: |
@@ -38,7 +39,7 @@ jobs:
       - name: Use it
         shell: powershell
         run: |
-          & "$env:LOCALAPPDATA\dictate\venv\Scripts\python.exe" -m pip install --quiet pillow
+          & "$env:LOCALAPPDATA\dictate\venv\Scripts\python.exe" -m pip install --quiet --disable-pip-version-check pillow psutil
           & "$env:LOCALAPPDATA\dictate\venv\Scripts\python.exe" tests\e2e.py ${{ matrix.group }}
       - name: Log
         if: always()
@@ -48,7 +49,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pictures-${{ matrix.group }}
+          name: pictures-${{ matrix.engine }}-${{ matrix.group }}
           path: pictures
           if-no-files-found: ignore
 

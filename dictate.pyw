@@ -1,6 +1,7 @@
 # dictate: hold Right Shift and talk, let go, and the text is typed into the window you are in.
-# Everything runs on this PC. whisper-server (whisper.cpp) is started when you begin to talk, so the model loads
-# while you speak, and it is stopped after the last clip: nothing stays in memory or on the GPU in between.
+# Everything runs on this PC. The speech model is started when you begin to talk, so it loads while you speak, and it
+# is stopped after the last clip: nothing stays in memory or on the GPU in between. It is whisper-server (whisper.cpp)
+# on an NVIDIA card, or parakeet.py on the processor; both answer the same requests.
 #
 # Four threads:
 #   main      the small card at the bottom of the screen (Tk only works on the main thread)
@@ -10,7 +11,7 @@
 # Every press has its own Clip, so you can start the next one while the last is still being transcribed.
 #
 #   pythonw dictate.pyw                       run (install.ps1 starts it when you sign in)
-#   python  dictate.pyw --transcribe a.wav    print what Whisper hears in a 16 kHz mono wav file
+#   python  dictate.pyw --transcribe a.wav    print what the model hears in a 16 kHz mono wav file
 import configparser, ctypes, ctypes.wintypes as wt, io, os, queue, socket, subprocess, sys, threading, time
 import tkinter as tk, urllib.request, wave
 
@@ -57,7 +58,6 @@ def fail(message):
 
 KEYS = {"right shift": 0xA1, "right ctrl": 0xA3, "right alt": 0xA5, "caps lock": 0x14, "scroll lock": 0x91,
         "pause": 0x13, "insert": 0x2D, "menu": 0x5D, **{f"f{n}": 0x6F + n for n in range(1, 25)}}
-MODELS = ["ggml-large-v3-turbo.bin", "ggml-large-v3-turbo-q5_0.bin", "ggml-small.en-q5_1.bin"]   # best first
 
 
 class Settings:
@@ -80,9 +80,10 @@ class Settings:
             fail(f'config.ini: unknown key "{name}". Known keys: {", ".join(KEYS)}')
         self.key = KEYS[name]
         if not self.model:
-            self.model = next((m for m in MODELS if os.path.exists(here(m))), MODELS[0])
-        self.model = here(self.model)          # a full path in config.ini stays as it is
-        for path in (self.model, here(r"bin\whisper-server.exe")):
+            self.model = "".join(words.lines(here("model.txt")))      # what install.ps1 chose for this PC
+        self.model = here(self.model or "model.txt")   # a full path in config.ini stays as it is
+        self.whisper = not os.path.isdir(self.model)   # Parakeet is a folder, a Whisper model is one file
+        for path in (self.model, here(r"bin\whisper-server.exe") if self.whisper else here("parakeet.py")):
             if not os.path.exists(path):
                 fail(f"{path} is missing. Run install.ps1 again.")
 
@@ -245,7 +246,7 @@ class Clip:
         return out.getvalue()
 
 
-# ---- whisper
+# ---- speech to text
 
 class JOBLIMITS(ctypes.Structure):             # JOBOBJECT_EXTENDED_LIMIT_INFORMATION; only `flags` is set
     _fields_ = [("times", ctypes.c_int64 * 2), ("flags", wt.DWORD), ("sizes", ctypes.c_size_t * 2),
@@ -260,7 +261,7 @@ declare(k32.CreateMutexW, wt.HANDLE, ctypes.c_void_p, wt.BOOL, wt.LPCWSTR)
 
 
 class Server:
-    """whisper-server, running only while a clip needs it."""
+    """The speech model in its own process, running only while a clip needs it."""
     def __init__(self, settings):
         self.settings, self.users, self.process, self.port = settings, 0, None, 0
         self.lock = threading.Lock()
@@ -286,12 +287,16 @@ class Server:
         with socket.socket() as s:             # a new free port each time, the last one may not be free yet
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
-        command = [here(r"bin\whisper-server.exe"), "-m", self.settings.model, "--host", "127.0.0.1",
-                   "--port", str(self.port), "-t", str(max(4, min(8, (os.cpu_count() or 4) // 2))),
-                   "-bs", "1", "-bo", "1", "-l", self.settings.language]
-        vad = here("ggml-silero-v5.1.2.bin")
-        if os.path.exists(vad):                # without it Whisper hears "Thank you." in silence
-            command += ["--vad", "-vm", vad]
+        if self.settings.whisper:
+            command = [here(r"bin\whisper-server.exe"), "-m", self.settings.model, "--host", "127.0.0.1",
+                       "--port", str(self.port), "-t", str(max(4, min(8, (os.cpu_count() or 4) // 2))),
+                       "-bs", "1", "-bo", "1", "-l", self.settings.language]
+            vad = here("ggml-silero-v5.1.2.bin")
+            if os.path.exists(vad):            # without it Whisper hears "Thank you." in silence
+                command += ["--vad", "-vm", vad]
+        else:
+            command = [os.path.join(os.path.dirname(sys.executable), "python.exe"), here("parakeet.py"),
+                       self.settings.model, str(self.port), here("vocab.txt")]
         with open(here("server.log"), "wb") as errors:     # stdout would have the text in it, so that is dropped
             self.process = subprocess.Popen(command, cwd=HERE, creationflags=subprocess.CREATE_NO_WINDOW,
                                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors)
@@ -314,13 +319,13 @@ class Server:
         end = time.monotonic() + LOAD_SECS
         while time.monotonic() < end:
             if self.process.poll() is not None:
-                raise RuntimeError(f"whisper-server stopped with code {self.process.returncode}, see server.log")
+                raise RuntimeError(f"the speech model stopped with code {self.process.returncode}, see server.log")
             try:
                 socket.create_connection(("127.0.0.1", self.port), timeout=0.05).close()
                 return
             except OSError:
                 time.sleep(0.02)
-        raise RuntimeError(f"whisper-server did not load in {LOAD_SECS} s, see server.log")
+        raise RuntimeError(f"the speech model did not load in {LOAD_SECS} s, see server.log")
 
     def transcribe(self, wav):
         # temperature_inc=0: on an unclear clip Whisper would try again and again at higher temperatures, 3 s instead
@@ -497,7 +502,7 @@ class Dictate:
             log("could not start:", repr(e))
             if clip:
                 clip.close()
-            self.card.show("no microphone or no Whisper, see dictate.log", 3)
+            self.card.show("no microphone or no speech model, see dictate.log", 3)
             return
         self.clip = clip
         self.show()
@@ -563,7 +568,7 @@ class Dictate:
                     f.write(wav)
                 raise
         text = words.apply_fixes(heard, here("fixes.txt"))
-        log(f"{clip.seconds:.1f}s clip: waited {loaded - started:.2f}s for the model, whisper "
+        log(f"{clip.seconds:.1f}s clip: waited {loaded - started:.2f}s for the model, transcribed in "
             f"{time.monotonic() - loaded:.2f}s, {time.monotonic() - clip.released:.2f}s since the key was released, "
             f"{len(text)} characters" + (f": {heard!r}" if self.settings.debug else ""))
         if words.is_junk(text):
