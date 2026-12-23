@@ -28,14 +28,6 @@ jobs:
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\dictate" | Out-Null
           Set-Content "$env:LOCALAPPDATA\dictate\config.ini" "[dictate]`nsend_word = done`ndebug = yes"
           .\install.ps1 -Engine ${{ matrix.engine }}
-      - name: Wait for the first load
-        shell: powershell
-        run: |
-          foreach ($i in 1..120) {
-            if (Select-String "the first load" "$env:LOCALAPPDATA\dictate\*.log" -Quiet) { break }
-            Start-Sleep 0.5
-          }
-          Get-Content "$env:LOCALAPPDATA\dictate\dictate.log"
       - name: Use it
         shell: powershell
         run: |

@@ -32,6 +32,16 @@ def make_speech(folder):
     subprocess.run(["powershell", "-NoProfile", "-Command", script + "$s.Dispose()"], check=True)
 
 
+def wait_for_the_first_load():
+    end = time.monotonic() + 60
+    while time.monotonic() < end:
+        with open(dictate.LOG_PATH, encoding="utf-8") as f:
+            if "the first load" in f.read():
+                return
+        time.sleep(0.5)
+    raise TimeoutError("the program did not start")
+
+
 def key(vk, down, scan=0):
     dictate.send_keys([(vk, scan, 0 if down else dictate.KEY_UP)])
 
@@ -238,6 +248,7 @@ GROUPS = {
 
 def main():
     failed = 0
+    wait_for_the_first_load()
     test = Test()
     for scenario in GROUPS[sys.argv[1]]:
         test.clear()
